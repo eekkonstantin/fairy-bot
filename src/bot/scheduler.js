@@ -4,7 +4,19 @@ import { expireCodes, getTimers } from "./code.js"
 import { DiscordRequest } from "./discord.js"
 
 const MIN_CHECK_DELAY_MS = 1000
-const MAX_CHECK_DELAY_MS = 60 * 60 * 1000 // fallback poll interval in case a next event can't be determined
+
+const getDelayUntilNextEvent = (nextEventAt) => {
+	if (!nextEventAt) {
+		return null
+	}
+
+	const remainingMs = dayjs(nextEventAt).diff(dayjs())
+	if (remainingMs <= 0) {
+		return MIN_CHECK_DELAY_MS
+	}
+
+	return Math.max(remainingMs, MIN_CHECK_DELAY_MS)
+}
 
 export const addCodeMessageSchedule = async (schedule) => {
 	const existing = await prisma.code.findFirst({
@@ -206,17 +218,17 @@ const scheduleNext = (delayMs) => {
 }
 
 const runAndReschedule = async () => {
-	let delay = MAX_CHECK_DELAY_MS
+	let delay = null
 	try {
 		await processCodeMessageSchedules()
 		const nextEventAt = await getNextEventAt()
-		if (nextEventAt) {
-			delay = Math.min(Math.max(dayjs(nextEventAt).diff(dayjs()), MIN_CHECK_DELAY_MS), MAX_CHECK_DELAY_MS)
-		}
+		delay = getDelayUntilNextEvent(nextEventAt)
 	} catch (error) {
 		console.error("failed to determine next schedule check", error)
 	} finally {
-		scheduleNext(delay)
+		if (delay !== null) {
+			scheduleNext(delay)
+		} else console.log("No next event found, scheduler will not be rescheduled")
 	}
 }
 
